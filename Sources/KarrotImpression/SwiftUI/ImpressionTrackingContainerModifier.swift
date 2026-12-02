@@ -12,10 +12,10 @@ import UIKit
 /// activity, and measures `containerFrame` with `onGeometryChange`.
 ///
 /// Children report visibility through `ImpressionVisibilityPreferenceKey`.
-/// The container identifies new entries and applies the impression policy.
+/// The container identifies new entries and checks their cooldowns.
 ///
-/// `lastImpressionSnapshot` includes policy-suppressed entries to avoid reevaluating
-/// them while they remain visible. Policy storage is managed separately.
+/// `lastImpressionSnapshot` includes cooldown-suppressed entries to avoid reevaluating
+/// them while they remain visible. Cooldowns live in the `ImpressionCooltimeCache`.
 /// `enteredEntries` contains only fired entries with exit tracking, so suppressed
 /// entries and items without exit tracking do not produce exit callbacks.
 struct ImpressionTrackingContainerModifier: ViewModifier {
@@ -33,8 +33,11 @@ struct ImpressionTrackingContainerModifier: ViewModifier {
   }
 
   private let visibleArea: VisibleAreaRegion
+  private let cooltimeCache: (any ImpressionCooltimeCache)?
 
-  @Environment(\.impressionPolicyContext) private var policyContext
+  /// Used when no cache is injected. Kept in `@State` so cooldowns survive body updates.
+  @State private var defaultCooltimeCache: any ImpressionCooltimeCache =
+    InMemoryImpressionCooltimeCacheImpl(dateProvider: { Date() })
 
   @State private var isActive = false
   @State private var didViewAppear = false
@@ -60,9 +63,11 @@ struct ImpressionTrackingContainerModifier: ViewModifier {
     .publisher(for: UIApplication.didEnterBackgroundNotification)
 
   init(
-    visibleArea: VisibleAreaRegion = .ignoringSafeArea()
+    visibleArea: VisibleAreaRegion = .ignoringSafeArea(),
+    cooltimeCache: (any ImpressionCooltimeCache)? = nil,
   ) {
     self.visibleArea = visibleArea
+    self.cooltimeCache = cooltimeCache
   }
 
   func body(content: Content) -> some View {
@@ -138,9 +143,7 @@ struct ImpressionTrackingContainerModifier: ViewModifier {
       currentlyVisible: entries,
       lastSnapshot: lastImpressionSnapshot,
       enteredEntries: enteredEntries,
-      allowsImpression: policyContext.map { context in
-        { context.allowsImpression(for: $0) }
-      },
+      cooltimeCache: cooltimeCache ?? defaultCooltimeCache,
     )
 
     // Process exits before entries within the same update.

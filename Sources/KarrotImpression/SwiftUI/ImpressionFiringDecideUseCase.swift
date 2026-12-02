@@ -7,9 +7,9 @@ import Foundation
 
 /// Selects impression entries and exits without invoking their callbacks.
 ///
-/// Compares visibility snapshots and outstanding entries, consulting the policy
+/// Compares visibility snapshots and outstanding entries, checking cooldowns
 /// for new entries. The caller invokes the selected callbacks and stores the
-/// returned state. Policy evaluation may update the policy's own storage.
+/// returned state. A cooldown check that allows an entry records its expiration in the cache.
 struct ImpressionFiringDecideUseCase {
 
   /// Callbacks to invoke and state to retain for the next update.
@@ -30,26 +30,30 @@ struct ImpressionFiringDecideUseCase {
     let enteredEntries: Set<ImpressionEntry>
   }
 
-  /// Selects policy-allowed entries newly added to the visible snapshot and
-  /// previously entered items that are no longer visible.
+  /// Selects entries newly added to the visible snapshot that pass their cooldown,
+  /// and previously entered items that are no longer visible.
   ///
-  /// Policy-suppressed entries never enter `enteredEntries`. Only items whose
+  /// Cooldown-suppressed entries never enter `enteredEntries`. Only items whose
   /// entry fired with `tracksExit == true` can produce an exit.
   ///
   /// - Parameters:
   ///   - currentlyVisible: Entries currently reported as visible.
   ///   - lastSnapshot: The last processed visible snapshot.
   ///   - enteredEntries: Entered items with exit tracking that have not exited yet.
-  ///   - allowsImpression: A policy check by item ID. `nil` allows every new entry.
+  ///   - cooltimeCache: The cache checked for entries with a ``ImpressionItem/cooltime``.
+  ///     Entries without a cooldown are always allowed.
   /// - Returns: Entries and exits to fire, plus the updated snapshot and outstanding entries.
   func execute(
     currentlyVisible: Set<ImpressionEntry>,
     lastSnapshot: Set<ImpressionEntry>,
     enteredEntries: Set<ImpressionEntry>,
-    allowsImpression: ((AnyHashable) -> Bool)?,
+    cooltimeCache: any ImpressionCooltimeCache,
   ) -> Decision {
     let added = currentlyVisible.subtracting(lastSnapshot)
-    let entriesToFire = added.filter { allowsImpression?($0.item.id) ?? true }
+    let entriesToFire = added.filter { entry in
+      guard let cooltime = entry.item.cooltime else { return true }
+      return !cooltimeCache.isInCooltime(for: cooltime.key, coolingTime: cooltime.coolingTime)
+    }
 
     let visibleIDs = Set(currentlyVisible.map(\.item.id))
     let entriesToExit = enteredEntries.filter { !visibleIDs.contains($0.item.id) }
