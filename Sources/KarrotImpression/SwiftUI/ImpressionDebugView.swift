@@ -13,7 +13,7 @@ public extension View {
   /// - Green: The item's ID is in the container's last processed visible snapshot.
   /// - Red: The item's ID is absent from that snapshot.
   ///
-  /// The snapshot includes policy-suppressed items, so green does not confirm
+  /// The snapshot includes cooldown-suppressed items, so green does not confirm
   /// that an impression callback fired.
   ///
   /// ```swift

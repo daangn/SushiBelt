@@ -146,8 +146,7 @@ records an expiration when a check allows an impression.
 ## SwiftUI
 
 Mark each item with `impressionTrackable` and wrap the list in
-`impressionTrackableContainer`. Add `impressionPolicy` after the container
-modifier so the policy is available to it through the environment.
+`impressionTrackableContainer`.
 
 ```swift
 import SwiftUI
@@ -166,6 +165,7 @@ struct ProductList: View {
               id: id,
               visibilityThreshold: 0.5,
               tracksExit: true,
+              cooltime: ImpressionCooltime(key: id, coolingTime: 30),
               onImpressionEnter: { print("Enter: \(id)") },
               onImpressionExit: { print("Exit: \(id)") }
             )
@@ -173,7 +173,6 @@ struct ProductList: View {
       }
     }
     .impressionTrackableContainer(visibleArea: .safeArea)
-    .impressionPolicy(.cooldown(interval: 30))
   }
 }
 ```
@@ -185,25 +184,35 @@ the container and remain stable across view updates.
 
 Set `tracksExit: true` to pair accepted entries with exits when an item falls
 below its threshold or leaves the visible set. Lifecycle exits are best-effort
-when the container becomes inactive or disappears. Entries blocked by a policy
+when the container becomes inactive or disappears. Entries blocked by a cooldown
 do not produce exits. By default, only entry callbacks are delivered.
 
-### Visible area and policies
+### Visible area and cooldowns
 
 The container's default is `.ignoringSafeArea()`. Use `.safeArea` to respect
 safe-area insets, or `.ignoringSafeArea(regions: .container, edges: .bottom)` to ignore
 only selected insets.
 
-Without a policy, entries are allowed whenever an item newly qualifies as
-visible. `.cooldown(interval:)` suppresses repeated entries for the same ID.
-Policy storage belongs to the modifier's SwiftUI state: it survives body
-recomputations but is recreated when the policy ID changes or the modifier's
-state is destroyed. Implement `ImpressionPolicy` for another rule.
+Cooldowns use the same `ImpressionCooltime` and `ImpressionCooltimeCache` as
+UIKit. An item without `cooltime` fires whenever it newly qualifies as visible.
+An item with `cooltime` is suppressed while its key is in the cache's cooldown.
+
+By default, each container keeps its own in-memory cache in SwiftUI state: it
+survives body recomputations and is recreated when the container's state is
+destroyed. To share cooldowns across containers or with UIKit trackers, inject
+the same cache and use the same cooldown keys:
+
+```swift
+let cache = InMemoryImpressionCooltimeCacheImpl(dateProvider: { Date() })
+let tracker = ImpressionEventTrackerBuilder().build(cooltimeCache: cache)
+
+ScrollView { ... }
+  .impressionTrackableContainer(cooltimeCache: cache)
+```
 
 With unchanged item configuration, cooldown expiration alone does not trigger a
 callback. A blocked item must leave and reenter the visible set, or the container
-must reactivate, before it can be considered again. SwiftUI policy storage is
-independent of UIKit's `ImpressionCooltimeCache`.
+must reactivate, before it can be considered again.
 
 ## Debugging
 
@@ -231,7 +240,7 @@ Add `.showsChildrenImpressionRect()` after `.impressionTrackableContainer()` to
 show item overlays in debug builds. It has no effect in release builds.
 
 Green outlines indicate items in the last processed visible snapshot, including
-items blocked by a policy; they do not confirm callback delivery.
+items blocked by a cooldown; they do not confirm callback delivery.
 
 ## Migrating from SushiBelt
 

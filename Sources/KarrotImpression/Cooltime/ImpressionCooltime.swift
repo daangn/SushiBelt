@@ -5,7 +5,10 @@
 
 import Foundation
 
-/// Configures the cooldown for a UIKit impression item.
+/// Configures the cooldown for an impression item.
+///
+/// UIKit items and SwiftUI items use the same type. Items checked against the
+/// same ``ImpressionCooltimeCache`` with the same `key` share one cooldown.
 public struct ImpressionCooltime: Hashable {
 
   /// The cache key used to suppress repeated impressions.

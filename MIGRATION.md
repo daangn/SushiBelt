@@ -1,5 +1,45 @@
 # Migration Guide
 
+## 4.x → 5.0
+
+SwiftUI cooldowns now use UIKit's `ImpressionCooltime` and
+`ImpressionCooltimeCache`. `ImpressionPolicy`, `CooldownImpressionPolicy`,
+`.cooldown(id:interval:)`, and `.impressionPolicy(_:)` are removed.
+
+| 4.x | 5.0 |
+| --- | --- |
+| `.impressionPolicy(.cooldown(interval: 30))` on the container | `cooltime: ImpressionCooltime(key: <key>, coolingTime: 30)` on each `impressionTrackable` item |
+| Cooldown keyed by the item `id` | Cooldown keyed by `ImpressionCooltime.key`. Use the previous `id` as a `String` key to keep the same per-item behavior. |
+| Policy storage reset by changing the policy `id` | Call `clear()` on an injected cache. |
+| Custom `ImpressionPolicy` | Implement `ImpressionCooltimeCache` and pass it to `impressionTrackableContainer(cooltimeCache:)`. Other rules belong in the entry callback. |
+| SwiftUI storage independent of UIKit | Pass the same cache to `build(cooltimeCache:)` and `impressionTrackableContainer(cooltimeCache:)` to share cooldowns. |
+
+```swift
+// 4.x
+Text(id)
+  .impressionTrackable(id: id) { log(id) }
+// ...
+.impressionTrackableContainer()
+.impressionPolicy(.cooldown(interval: 30))
+
+// 5.0
+Text(id)
+  .impressionTrackable(
+    id: id,
+    cooltime: ImpressionCooltime(key: id, coolingTime: 30)
+  ) { log(id) }
+// ...
+.impressionTrackableContainer()
+```
+
+Check these behaviors when migrating:
+
+- Without an injected cache, each container owns an in-memory cache in its
+  SwiftUI state, matching the previous policy storage lifetime.
+- Items without `cooltime` are never suppressed. Previously, a container policy
+  applied to every item in the container.
+- Items with the same cooldown key share one cooldown, even if their IDs differ.
+
 ## SushiBelt → KarrotImpression (unreleased)
 
 The repository name remains `SushiBelt`, but the package, library product, and
@@ -32,7 +72,8 @@ Check these behaviors when migrating:
   factory for supplementary views or other scroll-view content.
 - `clearCache()` resets tracked-item state, not cooldowns. Keep the injected
   `ImpressionCooltimeCache` if you need to clear or share cooldown state explicitly.
-- SwiftUI policies have their own storage; they do not share UIKit cooldowns.
+- SwiftUI containers can share UIKit cooldowns by injecting the same
+  `ImpressionCooltimeCache`.
 - The existing `Example/` CocoaPods project uses the previous API and is not
   updated by changing its import.
 
